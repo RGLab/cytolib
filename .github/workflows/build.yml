@@ -54,6 +54,12 @@ jobs:
         with:
           error-on: '"error"'
 
+      # Rhdf5lib links against libssl/libcrypto, which the macOS runner
+      # does not put on the default linker path.
+      - name: Put OpenSSL on the macOS linker path
+        if: runner.os == 'macOS'
+        run: echo "LIBRARY_PATH=$(brew --prefix openssl@3)/lib" >> "$GITHUB_ENV"
+
       # cytolib is a static library with few tests of its own, so build
       # flowWorkspace against it and round-trip data through the filesystem code.
       - name: Build flowWorkspace against this cytolib
