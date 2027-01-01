@@ -8,6 +8,7 @@
 #include <boost/graph/breadth_first_search.hpp>
 #include <boost/graph/depth_first_search.hpp>
 #include <boost/filesystem.hpp>
+#include <boost/foreach.hpp>
 namespace fs = boost::filesystem;
 
 namespace cytolib
