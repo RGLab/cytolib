@@ -63,12 +63,18 @@ jobs:
       # cytolib is a static library with few tests of its own, so build
       # flowWorkspace against it and round-trip data through the filesystem code.
       - name: Build flowWorkspace against this cytolib
+        # R devel on macOS has no binary packages, and some of flowWorkspace's
+        # dependencies (data.table) do not build from source on the runner.
+        if: "!(runner.os == 'macOS' && matrix.config.r == 'devel')"
         run: |
           pak::pak(c("local::.", "bioc::flowWorkspaceData", "bioc::flowCore"))
           pak::pak("bioc::flowWorkspace?source")
         shell: Rscript {0}
 
       - name: flowWorkspace save/load smoke test
+        # R devel on macOS has no binary packages, and some of flowWorkspace's
+        # dependencies (data.table) do not build from source on the runner.
+        if: "!(runner.os == 'macOS' && matrix.config.r == 'devel')"
         run: |
           suppressMessages({library(flowWorkspace); library(flowCore)})
           data_dir <- system.file("extdata", package = "flowWorkspaceData")
