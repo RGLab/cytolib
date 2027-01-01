@@ -1,10 +1,10 @@
 # Workflow derived from https://github.com/r-lib/actions/tree/v2/examples
-# Need help debugging build failures? Start at https://github.com/r-lib/actions#where-to-find-help
 on:
   push:
-    branches: [main, master]
+    branches: [devel]
   pull_request:
-    branches: [main, master]
+    branches: [devel]
+  workflow_dispatch:
 
 name: R-CMD-check
 
@@ -18,14 +18,20 @@ jobs:
       fail-fast: false
       matrix:
         config:
-          - {os: macOS-latest,   r: 'release'}
+          - {os: ubuntu-latest,    r: 'release'}
+          - {os: ubuntu-latest,    r: 'devel', http-user-agent: 'release'}
+          - {os: ubuntu-24.04-arm, r: 'release'}
+          - {os: macos-latest,     r: 'release'}
+          - {os: macos-latest,     r: 'devel'}
+          - {os: windows-latest,   r: 'release'}
+          - {os: windows-latest,   r: 'devel'}
 
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       R_KEEP_PKG_SOURCE: yes
 
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
 
       - uses: r-lib/actions/setup-pandoc@v2
 
@@ -37,9 +43,52 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          extra-packages: any::rcmdcheck
+          extra-packages: any::rcmdcheck, any::BH
           needs: check
+
+      - name: Show BH version
+        run: cat("BH", as.character(packageVersion("BH")), "\n")
+        shell: Rscript {0}
 
       - uses: r-lib/actions/check-r-package@v2
         with:
-          upload-snapshots: true
+          error-on: '"error"'
+
+      # Rhdf5lib links against libssl/libcrypto, which the macOS runner
+      # does not put on the default linker path.
+      - name: Put OpenSSL on the macOS linker path
+        if: runner.os == 'macOS'
+        run: echo "LIBRARY_PATH=$(brew --prefix openssl@3)/lib" >> "$GITHUB_ENV"
+
+      # cytolib is a static library with few tests of its own, so build
+      # flowWorkspace against it and round-trip data through the filesystem code.
+      - name: Build flowWorkspace against this cytolib
+        # R devel on macOS has no binary packages, and some of flowWorkspace's
+        # dependencies (data.table) do not build from source on the runner.
+        if: "!(runner.os == 'macOS' && matrix.config.r == 'devel')"
+        run: |
+          pak::pak(c("local::.", "bioc::flowWorkspaceData", "bioc::flowCore"))
+          pak::pak("bioc::flowWorkspace?source")
+        shell: Rscript {0}
+
+      - name: flowWorkspace save/load smoke test
+        # R devel on macOS has no binary packages, and some of flowWorkspace's
+        # dependencies (data.table) do not build from source on the runner.
+        if: "!(runner.os == 'macOS' && matrix.config.r == 'devel')"
+        run: |
+          suppressMessages({library(flowWorkspace); library(flowCore)})
+          data_dir <- system.file("extdata", package = "flowWorkspaceData")
+          gs <- load_gs(list.files(data_dir, pattern = "gs_manual", full.names = TRUE))
+          tmp <- tempfile()
+          save_gs(gs, tmp)
+          gs2 <- load_gs(tmp)
+          stopifnot(
+            identical(gs_get_pop_paths(gs), gs_get_pop_paths(gs2)),
+            all.equal(gs_pop_get_stats(gs), gs_pop_get_stats(gs2))
+          )
+          cf <- load_cytoframe_from_fcs(list.files(data_dir, pattern = "fcs$", full.names = TRUE)[1])
+          h5 <- tempfile(fileext = ".h5")
+          cf_write_h5(cf, h5)
+          stopifnot(all.equal(exprs(cf), exprs(load_cytoframe(h5))))
+          cat("smoke test passed\n")
+        shell: Rscript {0}
